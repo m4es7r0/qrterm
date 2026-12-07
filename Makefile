@@ -23,7 +23,7 @@ build: ## Debug build
 release: ## Optimized build into target/release/qrterm
 	cargo build --release --locked
 
-run: release ## Print a QR code: make run URL=<link> [ARGS="-i -a ..."], or pipe the link in
+run: release ## Print a QR code: make run URL=<link> [ARGS="-i -a ..."], pipe the link in, or omit it for interactive mode
 	@$(BIN) $(ARGS) $(if $(URL),'$(URL)')
 
 demo: release ## Print QR codes for a sample link in every style

@@ -15,6 +15,33 @@ The link can also come from stdin:
 echo https://example.com | qrterm
 ```
 
+### Interactive mode
+
+Run `qrterm` in a terminal without a link and it turns into a dialog. It
+first offers what is in the clipboard, then asks for links one by one:
+
+```text
+$ qrterm
+Clipboard:
+  https://example.com/some/long/link
+Use it? [Y/n]
+█████████████████████████████
+...
+Link (empty to quit): https://github.com
+█████████████████████████████
+...
+Link (empty to quit):
+$
+```
+
+- Enter or `y` encodes the clipboard, `n` lets you type a link instead.
+- An empty line, Ctrl+D or Ctrl+C quits.
+- A link that cannot be encoded (e.g. too long) prints an error and the
+  dialog goes on.
+- If the clipboard is empty or unavailable (e.g. over SSH without X11), the
+  dialog starts right at the `Link` prompt.
+- Options apply here too: `qrterm -i -a` draws every code in that style.
+
 Options:
 
 | Flag | Purpose |
@@ -51,6 +78,7 @@ On Linux and macOS the common commands are collected in the `Makefile`
 make run URL=https://example.com              # build and print a QR code
 make run URL=https://example.com ARGS="-i -a" # with options
 echo https://example.com | make run           # link from stdin
+make run                                      # interactive mode
 make demo                                     # sample code in every style
 make check                                    # fmt, clippy and tests, as in CI
 make install                                  # install into ~/.cargo/bin
