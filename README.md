@@ -1,49 +1,63 @@
 # qrterm
 
-CLI-утилита: принимает ссылку и печатает QR-код прямо в терминал.
-Работает на Linux, macOS и Windows.
+A CLI tool that takes a link and prints its QR code right in the terminal.
+Works on Linux, macOS and Windows.
 
-## Использование
+## Usage
 
 ```bash
 qrterm https://example.com
 ```
 
-Ссылку можно передать через stdin:
+The link can also come from stdin:
 
 ```bash
 echo https://example.com | qrterm
 ```
 
-Опции:
+Options:
 
-| Флаг | Назначение |
-|------|------------|
-| `-i`, `--invert` | Поменять цвета местами, для терминалов со светлым фоном |
-| `-a`, `--ascii` | Рисовать символами `##` вместо Unicode-блоков, если шрифт терминала их не поддерживает |
-| `-e`, `--ec <l\|m\|q\|h>` | Уровень коррекции ошибок (по умолчанию `m`) |
-| `-q`, `--quiet-zone <N>` | Ширина пустой рамки вокруг кода в модулях (по умолчанию 2) |
+| Flag | Purpose |
+|------|---------|
+| `-i`, `--invert` | Swap colors, for terminals with a light background |
+| `-a`, `--ascii` | Draw with `##` instead of Unicode blocks, if the terminal font lacks them |
+| `-e`, `--ec <l\|m\|q\|h>` | Error correction level (default `m`) |
+| `-q`, `--quiet-zone <N>` | Width of the blank border around the code, in modules (default 2) |
 
-По умолчанию цвета рассчитаны на тёмную тему терминала. Если на светлом
-фоне код не сканируется, добавьте `--invert`.
+Colors are tuned for a dark terminal theme by default. If the code does not
+scan on a light background, add `--invert`.
 
-## Сборка
+## Building
 
-Нужен Rust 1.85+ (edition 2024).
+Requires Rust 1.85+ (edition 2024).
 
 ```bash
 cargo build --release
 ```
 
-Бинарник появится в `target/release/qrterm` (`qrterm.exe` на Windows).
-Установить в `~/.cargo/bin`:
+The binary ends up in `target/release/qrterm` (`qrterm.exe` on Windows).
+To install it into `~/.cargo/bin`:
 
 ```bash
 cargo install --path .
 ```
 
-## Релизы
+### With make
 
-При пуше тега `v*` GitHub Actions собирает бинарники для Linux (x86_64,
-aarch64, статические musl), macOS (Intel и Apple Silicon) и Windows (x86_64)
-и прикладывает их к релизу.
+On Linux and macOS the common commands are collected in the `Makefile`
+(`make` with no arguments lists them):
+
+```bash
+make run URL=https://example.com              # build and print a QR code
+make run URL=https://example.com ARGS="-i -a" # with options
+echo https://example.com | make run           # link from stdin
+make demo                                     # sample code in every style
+make check                                    # fmt, clippy and tests, as in CI
+make install                                  # install into ~/.cargo/bin
+```
+
+## Releases
+
+Pushing a `v*` tag makes GitHub Actions build binaries for Linux (x86_64,
+aarch64, static musl), macOS (Intel and Apple Silicon) and Windows (x86_64)
+and attach them to the release.
