@@ -1,4 +1,4 @@
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::process::ExitCode;
 
 use clap::{Parser, ValueEnum};
@@ -8,7 +8,8 @@ use qrcode::{Color, EcLevel, QrCode};
 #[derive(Parser, Debug)]
 #[command(version, about)]
 struct Cli {
-    /// Link to encode. If omitted, it is read from stdin.
+    /// Link to encode. If omitted, it is read from stdin; in a terminal,
+    /// qrterm asks for links interactively, offering the clipboard first.
     url: Option<String>,
 
     /// Error correction level.
@@ -114,13 +115,135 @@ fn render_ascii(grid: &Grid, invert: bool) -> String {
     out
 }
 
-fn read_input(arg: Option<String>) -> Result<String, String> {
-    let raw = match arg {
-        Some(s) => s,
-        None => {
-            if io::stdin().is_terminal() {
-                return Err("no link given; pass it as an argument or via stdin".into());
+/// Longest clipboard preview shown in the prompt, in characters.
+const PREVIEW_LEN: usize = 60;
+
+/// Clipboard text, if the clipboard is reachable and holds non-blank text.
+fn clipboard_text() -> Option<String> {
+    let text = arboard::Clipboard::new().ok()?.get_text().ok()?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+/// A one-line, terminal-safe preview of `text` for the prompt.
+///
+/// Control characters are replaced so that clipboard contents cannot inject
+/// escape sequences into the terminal.
+fn preview(text: &str) -> String {
+    let mut lines = text.lines();
+    let first = lines.next().unwrap_or_default();
+    let mut out: String = first
+        .chars()
+        .take(PREVIEW_LEN)
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect();
+    if first.chars().count() > PREVIEW_LEN {
+        out.push('…');
+    }
+    let more = lines.count();
+    if more > 0 {
+        out.push_str(&format!(" (+{more} more lines)"));
+    }
+    out
+}
+
+/// Prints `question` and reads one trimmed line; `None` at end of input.
+fn ask(question: &str, input: &mut impl BufRead, prompt: &mut impl Write) -> Option<String> {
+    write!(prompt, "{question}")
+        .and_then(|_| prompt.flush())
+        .ok()?;
+    let mut line = String::new();
+    match input.read_line(&mut line) {
+        Ok(0) | Err(_) => None,
+        Ok(_) => Some(line.trim().to_string()),
+    }
+}
+
+/// Asks whether to encode the clipboard `text`: `Some(true)` for Enter or
+/// "y", `Some(false)` for anything else, `None` at end of input (Ctrl+D).
+fn confirm_clipboard(
+    text: &str,
+    input: &mut impl BufRead,
+    prompt: &mut impl Write,
+) -> Option<bool> {
+    let question = format!("Clipboard:\n  {}\nUse it? [Y/n] ", preview(text));
+    let answer = ask(&question, input, prompt)?;
+    Some(matches!(answer.to_lowercase().as_str(), "" | "y" | "yes"))
+}
+
+/// Trims the link and rejects blank input.
+fn checked(raw: &str) -> Result<&str, String> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return Err("link is empty".into());
+    }
+    Ok(text)
+}
+
+/// Builds the QR code for `text` and renders it with the chosen options.
+fn render(text: &str, cli: &Cli) -> Result<String, String> {
+    let code = QrCode::with_error_correction_level(text.as_bytes(), cli.ec.into())
+        .map_err(|e| format!("cannot build QR code: {e}"))?;
+    let grid = Grid::from_code(&code, cli.quiet_zone);
+    Ok(if cli.ascii {
+        render_ascii(&grid, cli.invert)
+    } else {
+        render_unicode(&grid, cli.invert)
+    })
+}
+
+fn write_out(out: &mut impl Write, rendered: &str) -> Result<(), String> {
+    out.write_all(rendered.as_bytes())
+        .and_then(|_| out.flush())
+        .map_err(|e| format!("failed to write output: {e}"))
+}
+
+/// Interactive session for a terminal: offers the clipboard first, then asks
+/// for links until an empty line or end of input. A link that cannot be
+/// encoded is reported without ending the session.
+fn interactive(
+    cli: &Cli,
+    clipboard: Option<String>,
+    input: &mut impl BufRead,
+    prompt: &mut impl Write,
+    out: &mut impl Write,
+) -> Result<(), String> {
+    let mut next = None;
+    if let Some(text) = clipboard {
+        match confirm_clipboard(&text, input, prompt) {
+            Some(true) => next = Some(text),
+            Some(false) => {}
+            None => return Ok(()),
+        }
+    }
+    loop {
+        if let Some(link) = next.take() {
+            match render(&link, cli) {
+                Ok(code) => write_out(out, &code)?,
+                // Best effort: if even stderr is gone, the next prompt ends the session.
+                Err(e) => _ = writeln!(prompt, "qrterm: {e}"),
             }
+        }
+        match ask("Link (empty to quit): ", input, prompt) {
+            Some(link) if !link.is_empty() => next = Some(link),
+            _ => return Ok(()),
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<(), String> {
+    let raw = match &cli.url {
+        Some(url) => url.clone(),
+        None if io::stdin().is_terminal() => {
+            return interactive(
+                &cli,
+                clipboard_text(),
+                &mut io::stdin().lock(),
+                &mut io::stderr(),
+                &mut io::stdout().lock(),
+            );
+        }
+        None => {
             let mut s = String::new();
             io::stdin()
                 .read_to_string(&mut s)
@@ -128,28 +251,8 @@ fn read_input(arg: Option<String>) -> Result<String, String> {
             s
         }
     };
-    let text = raw.trim().to_string();
-    if text.is_empty() {
-        return Err("link is empty".into());
-    }
-    Ok(text)
-}
-
-fn run(cli: Cli) -> Result<(), String> {
-    let text = read_input(cli.url)?;
-    let code = QrCode::with_error_correction_level(text.as_bytes(), cli.ec.into())
-        .map_err(|e| format!("cannot build QR code: {e}"))?;
-    let grid = Grid::from_code(&code, cli.quiet_zone);
-    let rendered = if cli.ascii {
-        render_ascii(&grid, cli.invert)
-    } else {
-        render_unicode(&grid, cli.invert)
-    };
-    let mut stdout = io::stdout().lock();
-    stdout
-        .write_all(rendered.as_bytes())
-        .and_then(|_| stdout.flush())
-        .map_err(|e| format!("failed to write output: {e}"))
+    let code = render(checked(&raw)?, &cli)?;
+    write_out(&mut io::stdout().lock(), &code)
 }
 
 fn main() -> ExitCode {
@@ -255,9 +358,88 @@ mod tests {
         }
     }
 
+    fn answer(reply: &str) -> (Option<bool>, String) {
+        let mut prompt = Vec::new();
+        let ok = confirm_clipboard("https://example.com", &mut reply.as_bytes(), &mut prompt);
+        (ok, String::from_utf8(prompt).unwrap())
+    }
+
+    #[test]
+    fn clipboard_prompt_answers() {
+        for yes in ["\n", "y\n", "Y\n", "yes\n", "  YES \r\n"] {
+            assert_eq!(answer(yes).0, Some(true), "{yes:?} should mean yes");
+        }
+        for no in ["n\n", "no\n", "x\n"] {
+            assert_eq!(answer(no).0, Some(false), "{no:?} should mean no");
+        }
+        // End of input (Ctrl+D) must not count as pressing Enter.
+        assert_eq!(answer("").0, None);
+        let (_, prompt) = answer("\n");
+        assert!(prompt.contains("https://example.com") && prompt.ends_with("[Y/n] "));
+    }
+
+    #[test]
+    fn clipboard_preview() {
+        assert_eq!(preview("https://example.com"), "https://example.com");
+        let long = "x".repeat(PREVIEW_LEN + 5);
+        assert_eq!(preview(&long), format!("{}…", "x".repeat(PREVIEW_LEN)));
+        assert_eq!(preview("a\nb\nc"), "a (+2 more lines)");
+        assert_eq!(preview("a\u{1b}[31mb\tc"), "a?[31mb?c");
+    }
+
+    /// Runs an interactive session on `typed` input; returns (stdout, prompts).
+    fn session(clipboard: Option<&str>, typed: &str) -> (String, String) {
+        let cli = Cli::parse_from(["qrterm"]);
+        let (mut prompt, mut out) = (Vec::new(), Vec::new());
+        interactive(
+            &cli,
+            clipboard.map(String::from),
+            &mut typed.as_bytes(),
+            &mut prompt,
+            &mut out,
+        )
+        .unwrap();
+        (
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(prompt).unwrap(),
+        )
+    }
+
+    fn code(text: &str) -> String {
+        render(text, &Cli::parse_from(["qrterm"])).unwrap()
+    }
+
+    #[test]
+    fn interactive_session() {
+        let clip = Some("https://clip.example");
+        // Enter accepts the clipboard, the empty link line quits.
+        assert_eq!(session(clip, "\n\n").0, code("https://clip.example"));
+        // Declining the clipboard leads to typing links, one code per link.
+        let (out, prompt) = session(clip, "n\nhttps://a.example\n https://b.example \n\n");
+        assert_eq!(out, code("https://a.example") + &code("https://b.example"));
+        assert_eq!(prompt.matches("Link (empty to quit): ").count(), 3);
+        // Ctrl+D at any prompt quits.
+        assert_eq!(session(clip, "").0, "");
+        assert_eq!(
+            session(None, "https://a.example\n").0,
+            code("https://a.example")
+        );
+        // Without a clipboard the session starts at the link prompt.
+        let (_, prompt) = session(None, "");
+        assert_eq!(prompt, "Link (empty to quit): ");
+    }
+
+    #[test]
+    fn interactive_session_survives_bad_link() {
+        let too_long = "x".repeat(8000);
+        let (out, prompt) = session(None, &format!("{too_long}\nhttps://a.example\n"));
+        assert!(prompt.contains("qrterm: cannot build QR code"));
+        assert_eq!(out, code("https://a.example"));
+    }
+
     #[test]
     fn empty_input_rejected() {
-        assert!(read_input(Some("   ".into())).is_err());
-        assert_eq!(read_input(Some(" a \n".into())).unwrap(), "a");
+        assert!(checked("   ").is_err());
+        assert_eq!(checked(" a \n").unwrap(), "a");
     }
 }

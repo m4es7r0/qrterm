@@ -5,6 +5,7 @@ edition = "2024"
 description = "Print a QR code for a link right in the terminal"
 
 [dependencies]
+arboard = { version = "3.7.0", default-features = false }
 clap = { version = "4.6.10", features = ["derive"] }
 qrcode = { version = "0.15.0", default-features = false }
 
