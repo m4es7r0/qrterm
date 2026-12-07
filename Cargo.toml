@@ -1,0 +1,17 @@
+[package]
+name = "qrterm"
+version = "0.1.0"
+edition = "2024"
+description = "Print a QR code for a link right in the terminal"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+qrcode = { version = "0.15.0", default-features = false }
+
+[dev-dependencies]
+rqrr = "0.11.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
