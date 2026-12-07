@@ -3,6 +3,35 @@
 A CLI tool that takes a link and prints its QR code right in the terminal.
 Works on Linux, macOS and Windows.
 
+## Install
+
+On Linux and macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/m4es7r0/qrterm/main/install.sh | sh
+```
+
+The script picks the right build for your OS and CPU from the latest
+[release](https://github.com/m4es7r0/qrterm/releases), puts `qrterm` into
+`~/.local/bin` and tells you how to add that directory to `PATH` if it is
+not there yet. Run it again to update. Without `curl` it uses `wget`.
+
+Options are passed as environment variables:
+
+```bash
+# A specific version
+curl -fsSL https://raw.githubusercontent.com/m4es7r0/qrterm/main/install.sh | QRTERM_VERSION=v0.2.0 sh
+
+# Another directory, e.g. system-wide
+curl -fsSL https://raw.githubusercontent.com/m4es7r0/qrterm/main/install.sh | sudo QRTERM_INSTALL_DIR=/usr/local/bin sh
+```
+
+On Windows, download `qrterm-<version>-x86_64-pc-windows-msvc.zip` from the
+[releases page](https://github.com/m4es7r0/qrterm/releases), unpack
+`qrterm.exe` and put it in a folder that is in `PATH`.
+
+To uninstall, delete the binary: `rm ~/.local/bin/qrterm`.
+
 ## Usage
 
 ```bash
